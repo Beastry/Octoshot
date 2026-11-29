@@ -19,23 +19,7 @@
 - **本机 AI（嵌入式）**：SmolVLM2-500M MLX 4-bit（~292MB）与 pix2tex-mfr Q4（~18MB）按需下载至 `~/Library/Application Support/Octoshot/Models/`；设置 → AI 显示进度与磁盘占用；Ollama 为可选回退（默认关闭且安装嵌入式模型后保持关闭）
 - **系统截图快捷键**：读取 `symbolichotkeys.plist`，支持用 ⌘⇧3/4/5 接管并引导关闭系统快捷键
 
-## 路线图
-
-以下能力在开发中或规划中，详见对应 Issue：
-
-| Issue | 功能 |
-|-------|------|
-| [#2](https://github.com/Beastry/Octoshot/issues/2) | 区域选择十字线与放大镜 |
-| [#3](https://github.com/Beastry/Octoshot/issues/3) | 窗口检测与高亮 |
-| [#4](https://github.com/Beastry/Octoshot/issues/4) | 快速访问缩略图体验增强 |
-| [#5](https://github.com/Beastry/Octoshot/issues/5) | 自动脱敏（本机 Vision） |
-| [#6](https://github.com/Beastry/Octoshot/issues/6) | 询问本机 AI（Ollama 等 OpenAI 兼容接口） |
-| [#7](https://github.com/Beastry/Octoshot/issues/7) | 截图 → LaTeX |
-| [#8](https://github.com/Beastry/Octoshot/issues/8) | 论文图/表助手与 Clips 库 |
-| [#9](https://github.com/Beastry/Octoshot/issues/9) | 开发者模式（取色、标尺、Markdown 粘贴） |
-| [#13](https://github.com/Beastry/Octoshot/issues/13) | Agent 接口：`octoshot` CLI、stdio MCP、URL scheme、快捷指令 |
-
-### Agent 接口（#13）
+## Agent 接口（#13）
 
 构建后可在 DerivedData 或安装路径使用 **`octoshot`** CLI，以及 **`octoshot mcp`**（stdio MCP 服务）。核心能力在 **`OctoshotCore`** 框架中，与 GUI 应用共享。默认仅访问本机；需已授予屏幕录制权限。
 
@@ -160,23 +144,7 @@ Git 历史里还有在 MIT 时期提交的贡献（包括 skywalker）。本次�
 - **Embedded local AI (Apple Silicon only)**: SmolVLM2-500M MLX 4-bit (~292MB) + pix2tex-mfr Q4 (~18MB) on-demand downloads to Application Support; Settings → AI progress & disk usage; optional Ollama fallback (off by default when embedded models are installed). Release builds of the app and CLI are arm64-only; Intel Macs must stay on an older release.
 - **macOS screenshot hotkeys**: reads `symbolichotkeys.plist`, optional ⌘⇧3/4/5 takeover with Keyboard settings guidance
 
-## Roadmap
-
-Planned or in-progress work is tracked in GitHub issues:
-
-| Issue | Feature |
-|-------|---------|
-| [#2](https://github.com/Beastry/Octoshot/issues/2) | Area crosshair & loupe |
-| [#3](https://github.com/Beastry/Octoshot/issues/3) | Window detection & highlight |
-| [#4](https://github.com/Beastry/Octoshot/issues/4) | Quick-access thumbnail polish |
-| [#5](https://github.com/Beastry/Octoshot/issues/5) | Auto-redact (on-device Vision) |
-| [#6](https://github.com/Beastry/Octoshot/issues/6) | Ask local AI (Ollama / OpenAI-compatible) |
-| [#7](https://github.com/Beastry/Octoshot/issues/7) | Screenshot → LaTeX |
-| [#8](https://github.com/Beastry/Octoshot/issues/8) | Paper figure/table assistant & Clips library |
-| [#9](https://github.com/Beastry/Octoshot/issues/9) | Developer mode (color picker, ruler, Markdown for issues) |
-| [#13](https://github.com/Beastry/Octoshot/issues/13) | Agent interface: `octoshot` CLI, stdio MCP, URL scheme, Shortcuts |
-
-### Agent interface (#13)
+## Agent interface (#13)
 
 Build the **`octoshot`** CLI and run **`octoshot mcp`** for a stdio MCP server. Shared logic lives in the **`OctoshotCore`** framework (used by the app, CLI, and MCP). Local-only by default; requires Screen Recording permission.
 
