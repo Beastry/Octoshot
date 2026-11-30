@@ -113,7 +113,7 @@ final class WindowOverlayWindow: NSPanel {
         backgroundColor = .clear
         ignoresMouseEvents = false
         acceptsMouseMovedEvents = true
-        FullScreenOverlaySupport.configureCaptureOverlayPanel(self)
+        FullScreenOverlaySupport.configureSelectionOverlayPanel(self)
         contentView = WindowOverlayView()
         (contentView as? WindowOverlayView)?.overlayWindow = self
     }

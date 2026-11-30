@@ -244,7 +244,7 @@ final class AreaOverlayWindow: NSPanel {
         backgroundColor = .clear
         ignoresMouseEvents = false
         acceptsMouseMovedEvents = true
-        FullScreenOverlaySupport.configureCaptureOverlayPanel(self)
+        FullScreenOverlaySupport.configureSelectionOverlayPanel(self)
         contentView = AreaOverlayView()
         (contentView as? AreaOverlayView)?.overlayWindow = self
     }
@@ -253,6 +253,27 @@ final class AreaOverlayWindow: NSPanel {
 final class AreaOverlayView: NSView {
     weak var overlayWindow: AreaOverlayWindow?
     private var tracking: NSTrackingArea?
+    private lazy var cancelButton: NSButton = {
+        let button = NSButton(title: OctoshotL10n.text("Cancel Capture (Esc)"), target: self, action: #selector(cancelCapture))
+        button.bezelStyle = .rounded
+        return button
+    }()
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        addSubview(cancelButton)
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        cancelButton.sizeToFit()
+        cancelButton.setFrameOrigin(NSPoint(x: (bounds.width - cancelButton.frame.width) / 2, y: 48))
+    }
+
+    @objc private func cancelCapture() {
+        overlayWindow?.controller?.cancel()
+    }
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }

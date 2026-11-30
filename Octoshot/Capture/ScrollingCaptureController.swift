@@ -1,48 +1,60 @@
 import AppKit
+import SwiftUI
 import OctoshotCore
 
 @MainActor
-final class ScrollingCaptureController {
+final class ScrollingCaptureController: NSObject, NSWindowDelegate, ObservableObject {
     static let shared = ScrollingCaptureController()
 
     private var region: CGRect = .zero
-    private var frames: [NSImage] = []
+    @Published private(set) var frames: [NSImage] = []
     private var panel: NSPanel?
     private var scrollMonitor: Any?
     private var autoScrollTimer: Timer?
+    private var session = CaptureSession()
+    private let escapeMonitor = CaptureEscapeMonitor()
+
+    var isCapturing: Bool { session.isActive }
 
     func start(region: CGRect) {
+        guard let sessionID = session.begin() else { return }
         self.region = region
         frames = []
+        showPanel()
+        escapeMonitor.start { [weak self] in self?.cancel() }
+        notifyCaptureChanged()
         Task {
+            guard session.isCurrent(sessionID) else { return }
             if let first = try? await ScreenCaptureService.shared.captureRegion(globalRect: region, showsCursor: AppSettings.shared.captureShowCursor) {
+                guard session.isCurrent(sessionID) else { return }
                 frames.append(first)
-                showPanel()
                 installMonitors()
                 if AppSettings.shared.scrollCaptureAutoScroll {
                     startAutoScroll()
                 }
+            } else if session.isCurrent(sessionID) {
+                teardown()
             }
         }
     }
 
     private func showPanel() {
         let view = ScrollCapturePanelView(
-            frameCount: { [weak self] in self?.frames.count ?? 0 },
-            preview: { [weak self] in self?.frames.last },
+            controller: self,
             onDone: { [weak self] in self?.finish() },
             onCancel: { [weak self] in self?.cancel() }
         )
         let hosting = NSHostingController(rootView: view)
         let panel = NSPanel(contentViewController: hosting)
-        panel.title = "Scrolling Capture"
+        panel.title = OctoshotL10n.text("Scrolling Capture")
         panel.styleMask = [.titled, .closable, .nonactivatingPanel]
         FullScreenOverlaySupport.configureFloatingOverlayPanel(panel)
-        panel.setContentSize(NSSize(width: 360, height: 200))
+        panel.setContentSize(NSSize(width: 380, height: 250))
         panel.center()
         panel.orderFrontRegardless()
         panel.makeKey()
         self.panel = panel
+        panel.delegate = self
     }
 
     private func installMonitors() {
@@ -74,7 +86,9 @@ final class ScrollingCaptureController {
     }
 
     private func captureFrame() async {
+        guard let sessionID = session.id else { return }
         guard let image = try? await ScreenCaptureService.shared.captureRegion(globalRect: region, showsCursor: AppSettings.shared.captureShowCursor) else { return }
+        guard session.isCurrent(sessionID) else { return }
         if let last = frames.last, imagesSimilar(last, image) { return }
         frames.append(image)
     }
@@ -84,17 +98,29 @@ final class ScrollingCaptureController {
     }
 
     private func finish() {
+        guard isCapturing else { return }
         let stitched = ScrollStitcher.stitch(frames: frames)
         teardown()
         guard let stitched else { return }
         CaptureCoordinator.shared.presentCapturedImage(stitched, captureAnchor: CGPoint(x: region.midX, y: region.midY))
     }
 
-    private func cancel() {
+    func cancel() {
         teardown()
     }
 
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        cancel()
+        return false
+    }
+
+    private func notifyCaptureChanged() {
+        NotificationCenter.default.post(name: .octoshotCaptureStateDidChange, object: nil)
+    }
+
     private func teardown() {
+        session.end()
+        escapeMonitor.stop()
         if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
         scrollMonitor = nil
         autoScrollTimer?.invalidate()
@@ -102,25 +128,23 @@ final class ScrollingCaptureController {
         panel?.orderOut(nil)
         panel = nil
         frames = []
+        notifyCaptureChanged()
     }
 }
 
-import SwiftUI
-
 private struct ScrollCapturePanelView: View {
-    let frameCount: () -> Int
-    let preview: () -> NSImage?
+    @ObservedObject var controller: ScrollingCaptureController
     let onDone: () -> Void
     let onCancel: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Scroll the content behind this panel, then click Done.")
+            Text(OctoshotL10n.text("Scroll the content behind this panel, then click Done. Esc cancels without saving."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text("Frames: \(frameCount())")
+            Text(OctoshotL10n.format("Frames: %d", controller.frames.count))
                 .monospacedDigit()
-            if let img = preview() {
+            if let img = controller.frames.last {
                 Image(nsImage: img)
                     .resizable()
                     .scaledToFit()
@@ -128,10 +152,11 @@ private struct ScrollCapturePanelView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             HStack {
-                Button("Cancel", action: onCancel)
+                Button(OctoshotL10n.text("Cancel Capture (Esc)"), action: onCancel)
                 Spacer()
-                Button("Done", action: onDone)
+                Button(OctoshotL10n.text("Done"), action: onDone)
                     .keyboardShortcut(.defaultAction)
+                    .disabled(controller.frames.isEmpty)
             }
         }
         .padding()

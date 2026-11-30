@@ -4,6 +4,7 @@ import AppKit
 /// same full-screen Space as the frontmost app without activating Octoshot away from it.
 public enum FullScreenOverlaySupport {
     public static let overlayLevel = NSWindow.Level.screenSaver
+    public static let selectionOverlayLevel = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
 
     public static var overlayCollectionBehavior: NSWindow.CollectionBehavior {
         [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
@@ -21,6 +22,11 @@ public enum FullScreenOverlaySupport {
 
     public static func configureFloatingOverlayPanel(_ panel: NSPanel) {
         configureCaptureOverlayPanel(panel)
+    }
+
+    public static func configureSelectionOverlayPanel(_ panel: NSPanel) {
+        configureCaptureOverlayPanel(panel)
+        panel.level = selectionOverlayLevel
     }
 
     /// Present overlay windows on top of full-screen apps without `NSApp.activate`, which would leave the Space.

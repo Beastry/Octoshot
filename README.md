@@ -19,6 +19,16 @@
 - **本机 AI（嵌入式）**：SmolVLM2-500M MLX 4-bit（~292MB）与 pix2tex-mfr Q4（~18MB）按需下载至 `~/Library/Application Support/Octoshot/Models/`；设置 → AI 显示进度与磁盘占用；Ollama 为可选回退（默认关闭且安装嵌入式模型后保持关闭）
 - **系统截图快捷键**：读取 `symbolichotkeys.plist`，支持用 ⌘⇧3/4/5 接管并引导关闭系统快捷键
 
+### 快捷键与误触发恢复
+
+在 **设置 → 快捷键** 中修改区域、窗口、全屏快捷键，立即生效并在重启后保留；菜单栏捕获项显示当前快捷键。录入时会拒绝并提示与其他 Octoshot 快捷键或仍启用的 macOS 截图快捷键冲突的组合；设置页也会持续提示已保存的冲突。无法可靠检测所有第三方应用的全局快捷键。
+
+- **区域选择**：按 **Esc**、点击可见的 **取消捕获 (Esc)** 按钮，或选择菜单栏 **取消捕获**；右键取消也仍可用。取消后关闭全部选择浮层，不生成文件。
+- **滚动截图**：按 **Esc**、点击浮动面板的取消按钮、关闭面板，或选择菜单栏 **取消捕获**，丢弃尚未完成的帧并关闭面板，不生成文件；只有点击 **完成** 才会拼接并按现有截图设置处理。
+- **视频 / GIF 录制**：按 **Esc**、点击浮动 **停止录制 (Esc)** 按钮，或选择菜单栏 **停止录制**。停止会移除录制控件；这是停止并完成录制，而非丢弃：按现有行为，已录制的视频 / 非空 GIF 会保存为临时目录中的文件，并可能显示快速访问缩略图。尚未开始的录制或失败的临时输出会清理，不改变既有保存策略。
+
+捕获 / 录制活动期间，即使平时隐藏菜单栏图标，也会临时显示恢复入口。Esc 在其他应用获得焦点时取决于 macOS 是否允许全局按键监听；浮动按钮和菜单栏入口不依赖该监听权限。
+
 ## Agent 接口（#13）
 
 构建后可在 DerivedData 或安装路径使用 **`octoshot`** CLI，以及 **`octoshot mcp`**（stdio MCP 服务）。核心能力在 **`OctoshotCore`** 框架中，与 GUI 应用共享。默认仅访问本机；需已授予屏幕录制权限。
@@ -143,6 +153,16 @@ Git 历史里还有在 MIT 时期提交的贡献（包括 skywalker）。本次�
 - **Menu bar**: shortcuts beside capture actions, recent files, open save folder, Clips library browser
 - **Embedded local AI (Apple Silicon only)**: SmolVLM2-500M MLX 4-bit (~292MB) + pix2tex-mfr Q4 (~18MB) on-demand downloads to Application Support; Settings → AI progress & disk usage; optional Ollama fallback (off by default when embedded models are installed). Release builds of the app and CLI are arm64-only; Intel Macs must stay on an older release.
 - **macOS screenshot hotkeys**: reads `symbolichotkeys.plist`, optional ⌘⇧3/4/5 takeover with Keyboard settings guidance
+
+### Shortcuts and accidental-trigger recovery
+
+Configure area, window, and fullscreen hotkeys in **Settings → Shortcuts**; changes apply immediately, survive relaunch, and appear beside the menu-bar capture actions. Recording a shortcut rejects and warns about duplicates within Octoshot or still-enabled macOS screenshot shortcuts; saved conflicts also remain visible in Settings. Not all third-party app global hotkeys can be reliably detected.
+
+- **Area selection**: press **Esc**, click the visible **Cancel Capture (Esc)** button, or choose **Cancel Capture** in the menu bar. Right-click still cancels too. All selection overlays disappear without creating a file.
+- **Scrolling capture**: press **Esc**, use the floating panel's cancel button, close the panel, or choose **Cancel Capture** in the menu bar. Cancellation discards unfinished frames, closes the panel, and creates no file. Only **Done** stitches and processes the image according to existing screenshot settings.
+- **Video / GIF recording**: press **Esc**, click the floating **Stop Recording (Esc)** button, or choose **Stop Recording** in the menu bar. The recording controls disappear. Stop finalizes rather than discards: existing behavior saves recorded video / nonempty GIF output in the temporary directory and may show a quick-access thumbnail. A recording stopped before startup, or failed temporary output, is cleaned up; the save policy is unchanged.
+
+The menu-bar recovery entry temporarily appears during capture / recording even if the icon is normally hidden. Esc while another app has focus depends on macOS allowing global key monitoring; the floating buttons and menu-bar actions do not depend on that permission.
 
 ## Agent interface (#13)
 
