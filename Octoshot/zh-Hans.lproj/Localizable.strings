@@ -9,6 +9,21 @@
 "Text recognition failed." = "文字识别失败。";
 
 /* Screenshot history */
+"Screenshot History · Local Inbox" = "截图历史 · 本地收纳";
+"Select an item" = "选择一个条目";
+"No screenshots, links, or notes yet" = "暂无截图、链接或笔记";
+"Add Link" = "添加链接";
+"Add Note" = "添加笔记";
+"Link" = "链接";
+"Note" = "笔记";
+"URL (https:// or http://)" = "网址（https:// 或 http://）";
+"Save" = "保存";
+"Open Link" = "打开链接";
+"Enter a valid http:// or https:// URL." = "请输入有效的 http:// 或 https:// 网址。";
+"Enter some note text." = "请输入笔记内容。";
+"Could not update the local inbox." = "无法更新本地收纳。";
+"Delete this inbox item?" = "删除这个收纳条目？";
+"Only this link or note will be removed from the local inbox." = "仅从本地收纳中移除此链接或笔记。";
 "Screenshot History" = "截图历史";
 "Screenshot History…" = "截图历史…";
 "Select a screenshot" = "选择一张截图";

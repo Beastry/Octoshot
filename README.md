@@ -29,6 +29,12 @@
 
 捕获 / 录制活动期间，即使平时隐藏菜单栏图标，也会临时显示恢复入口。Esc 在其他应用获得焦点时取决于 macOS 是否允许全局按键监听；浮动按钮和菜单栏入口不依赖该监听权限。
 
+## 轻量本地收纳
+
+从菜单栏 **截图历史…** 打开现有历史窗口，工具栏的 **添加链接** / **添加笔记** 可手动收纳一个 HTTP(S) 链接或一条短笔记。截图、链接、笔记在同一列表中按时间从新到旧显示（截图使用文件修改时间，沿用保存文件夹扫描，最多显示最近 500 张）；无搜索引擎或分类筛选。选中链接可复制网址、在默认浏览器打开或删除；选中笔记可在右侧滚动阅读完整内容或删除。
+
+链接与笔记仅以 JSON 保存在本机 `~/Library/Application Support/Octoshot/Inbox/items.json`，重启应用后保留。截图仍位于设置中的保存文件夹，不会复制到收纳目录；删除截图仍移至废纸篓并移出菜单栏最近截图，删除链接或笔记仅移除对应 JSON 记录。原有 **Clips** 库入口和图表摘录保持独立。不自动采集剪贴板、不上传，也不提供账号或跨设备同步。
+
 ## Agent 接口（#13）
 
 构建后可在 DerivedData 或安装路径使用 **`octoshot`** CLI，以及 **`octoshot mcp`**（stdio MCP 服务）。核心能力在 **`OctoshotCore`** 框架中，与 GUI 应用共享。默认仅访问本机；需已授予屏幕录制权限。
@@ -163,6 +169,12 @@ Configure area, window, and fullscreen hotkeys in **Settings → Shortcuts**; ch
 - **Video / GIF recording**: press **Esc**, click the floating **Stop Recording (Esc)** button, or choose **Stop Recording** in the menu bar. The recording controls disappear. Stop finalizes rather than discards: existing behavior saves recorded video / nonempty GIF output in the temporary directory and may show a quick-access thumbnail. A recording stopped before startup, or failed temporary output, is cleaned up; the save policy is unchanged.
 
 The menu-bar recovery entry temporarily appears during capture / recording even if the icon is normally hidden. Esc while another app has focus depends on macOS allowing global key monitoring; the floating buttons and menu-bar actions do not depend on that permission.
+
+## Lightweight local inbox
+
+Open the existing **Screenshot History…** menu-bar entry and use **Add Link** / **Add Note** in its toolbar to manually save an HTTP(S) link or a short note. Screenshots, links, and notes share one newest-first list (screenshots use file modification time and the existing save-folder scan, showing up to 500 recent images). There is no search engine or category filter. Select a link to copy its URL, open it in the default browser, or delete it; select a note to scroll through its full text in the detail pane or delete it.
+
+Links and notes persist across app relaunches in local JSON at `~/Library/Application Support/Octoshot/Inbox/items.json`. Screenshots stay in the configured save folder and are not copied into the inbox directory. Screenshot deletion still moves the file to Trash and removes it from menu-bar recents; deleting a link or note removes only its JSON record. The existing **Clips** library and figure/table clips remain separate. There is no automatic clipboard ingestion, upload, account, or multi-device sync.
 
 ## Agent interface (#13)
 
