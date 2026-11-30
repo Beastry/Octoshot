@@ -27,6 +27,7 @@ final class DiaryReportCoordinator: ObservableObject {
     static let shared = DiaryReportCoordinator()
     @Published private(set) var settings: DiarySettings
     @Published private(set) var error: String?
+    @Published private(set) var captureState: DiaryCaptureCoordinator.State = .disabled
     var roastFailureReason: String? { DiaryOllamaRuntime.service.disabledReason }
     @Published private(set) var buildingReport = false
     @Published var roastEnabled: Bool {
@@ -35,6 +36,50 @@ final class DiaryReportCoordinator: ObservableObject {
     private let defaults: UserDefaults
     private var scheduling: Task<Void, Never>?
     private var reportWindow: DiaryReportWindowController?
+    private lazy var capture = DiaryCaptureCoordinator(
+        loadSettings: { [unowned self] in self.settings },
+        saveSettings: { [unowned self] settings in
+            try settings.save(to: self.defaults)
+            self.settings = settings
+        }, source: AXDiaryActivitySource(), isLocked: DiarySessionLock.isLocked,
+        makeStore: { try DiaryStore() },
+        makeJanitor: { store, settings in
+            try DiaryJanitor(store: store, policy: DiaryCleanupPolicy(
+                retentionDays: settings.retentionDays, failedFrameTTL: settings.failedFrameTTL))
+        }, scheduler: DiaryCaptureTimer(),
+        onStateChange: { [unowned self] state in self.captureState = state },
+        onError: { [unowned self] _ in
+            self.error = OctoshotL10n.text("Diary sampling is unavailable. Your existing records are unchanged.")
+        })
+
+    var captureStatusText: String {
+        switch captureState {
+        case .disabled: return OctoshotL10n.text("Diary: Off")
+        case .paused: return OctoshotL10n.text("Diary: Paused")
+        case .recording: return OctoshotL10n.text("Diary: Recording")
+        case .unavailable: return OctoshotL10n.text("Diary: Waiting for activity")
+        }
+    }
+
+    var pauseActionText: String {
+        OctoshotL10n.text(settings.isPaused() ? "Resume diary" : "Pause diary for 60 minutes")
+    }
+
+    func togglePause() {
+        var value = settings
+        value.pausedUntil = settings.isPaused() ? nil : Date().addingTimeInterval(3_600)
+        update(value)
+    }
+
+    func startCapture() {
+        do { try capture.evaluate() }
+        catch { self.error = OctoshotL10n.text("Diary sampling is unavailable. Your existing records are unchanged.") }
+    }
+
+    func stopCapture() {
+        do { try capture.stop() }
+        catch { self.error = OctoshotL10n.text("Could not finish the current diary session.") }
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -46,11 +91,10 @@ final class DiaryReportCoordinator: ObservableObject {
     func update(_ newSettings: DiarySettings) {
         let requestPermission = !settings.enabled && newSettings.enabled
         do {
-            try newSettings.save(to: defaults)
-            settings = newSettings
             error = nil
+            try capture.update(newSettings)
             reschedule(requestPermission: requestPermission)
-        } catch { self.error = OctoshotL10n.text("Could not save diary settings.") }
+        } catch { self.error = OctoshotL10n.text("Could not save diary settings or finish sampling.") }
     }
 
     func reschedule(requestPermission: Bool = false) {
@@ -95,9 +139,9 @@ final class DiaryReportCoordinator: ObservableObject {
     func handleAgentURL(_ url: URL) {
         let service = DiaryAgentService(store: { try DiaryStore() }, loadSettings: { self.settings },
             saveSettings: { settings in
-                try settings.save(to: self.defaults)
-                self.settings = settings
-            })
+                try self.capture.update(settings)
+                self.reschedule()
+            }, beforePurge: { try self.capture.finishSession() })
         do { try DiaryAgentMailbox().serve(url, using: service) }
         catch { NSLog("Octoshot diary IPC: %@", error.localizedDescription) }
     }

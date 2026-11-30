@@ -7,7 +7,8 @@ Disabled diary returns a clear JSON error for every command, including `status`,
 without opening the database.
 The CLI never opens the diary database or reads the diary Keychain key. Only the
 app creates `DiaryStore` and decrypts records. No command enables diary, requests
-AX/Screen Recording consent, starts a capture, or starts a recording.
+AX/Screen Recording consent, starts a screenshot capture, or starts a screen recording.
+Resume may restart activity polling for an already-enabled diary.
 
 The URL gate classifies `octoshot://diary` as non-capture and always allows routing,
 including when capture automation is off. The app routes it **before** display
@@ -25,10 +26,13 @@ leave an owner-only plaintext reply directory; it can be removed manually.
 Pause/resume persist `DiarySettings.pausedUntil` through the app coordinator;
 `isPaused(at:)` becomes false automatically after the deadline. Minutes must be
 integers in 1...525600. Existing settings without the new optional field still
-decode. The M1a–M1c baseline has no production `DiaryRecorder` sampling loop wired
-in the app: this milestone supplies the pause state, not a new background capture
-pipeline. A future recorder coordinator must consult enabled/isPaused before
-sampling. Purge calls `DiaryStore.deleteAll()` and leaves settings/key unchanged;
+decode. The production `DiaryCaptureCoordinator` now checks enabled/isPaused and
+session lock state before every sample. Diary is off by default; disabled startup
+does not open the store. Settings and CLI/MCP mutations immediately notify the
+coordinator. Disable/pause finishes the session; a deadline wake-up resumes after
+pause expiry. Lock/unavailable observations stop attribution to the previous app.
+AX sampling only uses existing trust, never requests consent or captures pixels.
+Purge calls `DiaryStore.deleteAll()` and leaves settings/key unchanged;
 it is not a promise of forensic secure erasure or deletion of separate exports.
 
 ## CLI
@@ -96,6 +100,7 @@ xcodebuild test -project Octoshot.xcodeproj -scheme OctoshotCoreTests \
   -destination 'platform=macOS,arch=arm64' -derivedDataPath DerivedData \
   -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO \
   -only-testing:OctoshotCoreTests/DiaryAgentTests \
+  -only-testing:OctoshotCoreTests/DiaryCaptureCoordinatorTests \
   -only-testing:OctoshotCoreTests/URLSchemeGateTests \
   -only-testing:OctoshotCoreTests/YijiangDiaryTests \
   -only-testing:OctoshotCoreTests/YijiangDiaryStoreTests \
@@ -117,7 +122,28 @@ Actual Launch Services delivery to an installed running app is a separate manual
 integration check for the orchestrator; this verification does not install or
 launch the app and must not be described as that live check.
 
-M1d verification result: **124 tests passed, 0 failed, 0 skipped**; unsigned
+## Capture-loop verification (#137)
+
+`DiaryCaptureCoordinatorTests` uses only injected mock activity, lock state,
+settings, clock, scheduler, temporary storage and in-memory encryption keys.
+The shared scenarios also run without XCTest using
+`bash Scripts/test-diary-capture.sh` (Apple Silicon, macOS 26.5 SDK). They cover
+disabled/paused gates without opening storage, readable captured windows and CLI
+timeline output, immediate finish on disable/pause, expiry, lock/unlock and nil
+observations without idle-time attribution, existing exclusion/privacy filtering,
+changed exclusions, scheduler cancellation and termination flush.
+The 15 shared scenarios also verify CLI/MCP-style pause/resume settings callbacks,
+failed-finish retry boundaries and purge without resurrecting in-flight content.
+
+CI/unit tests do not instantiate real AX collectors or ScreenCaptureKit objects
+and never request TCC consent. On the Command Line Tools-only machine, XCTest
+is written but not executed; the standalone suite and swiftc type checks are the
+local checks. No Octoshot app was launched for this verification. Live sampling,
+session lock detection, menu/settings behavior and real permission states still
+require a separate, explicitly authorized real-Mac smoke check. This does not
+claim live acceptance or change the earlier M1d results below.
+
+Historical M1d verification result: **124 tests passed, 0 failed, 0 skipped**; unsigned
 Octoshot + embedded CLI build passed. An additional **7 stdio smoke assertions**
 passed against the built CLI: missing purge confirmation, invalid date and zero
 pause duration all exit nonzero with decodable JSON; `tools/list` advertises exactly

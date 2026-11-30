@@ -35,6 +35,12 @@
 
 链接与笔记仅以 JSON 保存在本机 `~/Library/Application Support/Octoshot/Inbox/items.json`，重启应用后保留。截图仍位于设置中的保存文件夹，不会复制到收纳目录；删除截图仍移至废纸篓并移出菜单栏最近截图，删除链接或笔记仅移除对应 JSON 记录。原有 **Clips** 库入口和图表摘录保持独立。不自动采集剪贴板、不上传，也不提供账号或跨设备同步。
 
+## 一酱日记：生产采集循环
+
+日记**默认关闭**。只有在设置中主动开启后，运行中的应用才每 15 秒使用已有辅助功能信任读取本机前台活动；不主动请求辅助功能或屏幕录制授权，不采集像素。设置和菜单栏提供状态与暂停 / 恢复（默认暂停 60 分钟），CLI/MCP 复用同一暂停状态。关闭或暂停立即停止采样并结束会话，暂停到期自动恢复；锁屏或数据源不可用时跳过，不把这段时间计入上一个应用。
+
+沿用现有排除清单、隐私浏览 / 安全输入过滤与脱敏，数据只写入现有本机加密日记库，可由日报和 `octoshot diary timeline` 读取，不上传。隐私窗口识别仍是基于现有来源的尽力检测，并非所有浏览器的隐私保证。CI / 单测仅用假数据源、假锁屏状态、临时目录和内存钥匙，不触发录屏或辅助功能 TCC；无 XCTest 的本机验证可运行 `bash Scripts/test-diary-capture.sh`（macOS 26.5 SDK）。真实应用冒烟另行进行。
+
 ## Agent 接口（#13）
 
 构建后可在 DerivedData 或安装路径使用 **`octoshot`** CLI，以及 **`octoshot mcp`**（stdio MCP 服务）。核心能力在 **`OctoshotCore`** 框架中，与 GUI 应用共享。默认仅访问本机；需已授予屏幕录制权限。
@@ -175,6 +181,12 @@ The menu-bar recovery entry temporarily appears during capture / recording even 
 Open the existing **Screenshot History…** menu-bar entry and use **Add Link** / **Add Note** in its toolbar to manually save an HTTP(S) link or a short note. Screenshots, links, and notes share one newest-first list (screenshots use file modification time and the existing save-folder scan, showing up to 500 recent images). There is no search engine or category filter. Select a link to copy its URL, open it in the default browser, or delete it; select a note to scroll through its full text in the detail pane or delete it.
 
 Links and notes persist across app relaunches in local JSON at `~/Library/Application Support/Octoshot/Inbox/items.json`. Screenshots stay in the configured save folder and are not copied into the inbox directory. Screenshot deletion still moves the file to Trash and removes it from menu-bar recents; deleting a link or note removes only its JSON record. The existing **Clips** library and figure/table clips remain separate. There is no automatic clipboard ingestion, upload, account, or multi-device sync.
+
+## Yijiang Diary: production capture loop
+
+Diary is **off by default**. Explicitly enabling it in Settings starts local foreground-activity polling every 15 seconds while the app runs, using existing Accessibility trust only. It never requests Accessibility or Screen Recording consent and does not capture pixels. Settings and the menu bar expose status and pause/resume (60 minutes by default); CLI/MCP share the same pause state. Disabling or pausing immediately stops sampling and finishes the session; pause expiry resumes automatically. Locked or unavailable observations are skipped without attributing that time to the previous app.
+
+The existing exclusions, private-browsing / secure-input filtering, and masking remain in use. Records stay in the existing local encrypted diary store, readable by reports and `octoshot diary timeline`, with no upload. Existing private-window detection is best-effort, not a universal browser privacy guarantee. CI and unit tests use fake sources/lock states, temporary storage, and in-memory keys without triggering Screen Recording or Accessibility TCC. Run `bash Scripts/test-diary-capture.sh` for the independent non-XCTest suite (macOS 26.5 SDK). Real-app smoke checks are separate manual work.
 
 ## Agent interface (#13)
 
