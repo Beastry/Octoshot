@@ -3,6 +3,24 @@ import XCTest
 @testable import OctoshotCore
 
 final class FullScreenOverlaySupportTests: XCTestCase {
+    func testSelectionOverlayLeavesRecoveryMenuAccessible() {
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        FullScreenOverlaySupport.configureSelectionOverlayPanel(panel)
+
+        XCTAssertEqual(panel.level, FullScreenOverlaySupport.selectionOverlayLevel)
+        XCTAssertLessThan(panel.level.rawValue, NSWindow.Level.mainMenu.rawValue)
+        XCTAssertGreaterThan(panel.level.rawValue, NSWindow.Level.floating.rawValue)
+        XCTAssertTrue(panel.collectionBehavior.contains(.canJoinAllSpaces))
+        XCTAssertTrue(panel.collectionBehavior.contains(.fullScreenAuxiliary))
+        XCTAssertTrue(panel.isFloatingPanel)
+        XCTAssertFalse(panel.hidesOnDeactivate)
+    }
+
     func testCaptureOverlayPanelUsesFullScreenAuxiliaryBehavior() {
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),

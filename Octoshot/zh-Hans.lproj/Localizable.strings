@@ -134,6 +134,15 @@
 "Shortcuts" = "快捷键";
 "Capture" = "截图";
 "Recording" = "录制";
+"Cancel Capture" = "取消捕获";
+"Cancel Capture (Esc)" = "取消捕获 (Esc)";
+"Stop Recording" = "停止录制";
+"Stop Recording (Esc)" = "停止录制 (Esc)";
+"Scrolling Capture" = "滚动截图";
+"Scroll the content behind this panel, then click Done. Esc cancels without saving." = "滚动此面板后方的内容，然后点击完成。按 Esc 取消，不保存文件。";
+"Frames: %d" = "帧数：%d";
+"Done" = "完成";
+"Conflict checks cover Octoshot and enabled macOS screenshot shortcuts, not all third-party app shortcuts." = "冲突检测涵盖 Octoshot 与仍启用的 macOS 截图快捷键，无法检测所有第三方应用的快捷键。";
 "Annotation" = "标注";
 "AI" = "AI";
 "Developer" = "开发者";

@@ -2,6 +2,62 @@ import XCTest
 @testable import OctoshotCore
 
 final class SymbolicHotkeyPlistTests: XCTestCase {
+    func testPersistentOctoshotDuplicatesIncludeEveryCaptureAction() {
+        for target in ["area", "window", "fullscreen"] {
+            var hotkeys = OctoshotHotkeySet(area: .areaDefault, window: .windowDefault, fullscreen: .fullscreenDefault)
+            switch target {
+            case "area": hotkeys.area = hotkeys.window
+            case "window": hotkeys.window = hotkeys.fullscreen
+            default: hotkeys.fullscreen = hotkeys.area
+            }
+            XCTAssertEqual(hotkeys.duplicateBindings().count, 1)
+        }
+        let defaults = OctoshotHotkeySet(area: .areaDefault, window: .windowDefault, fullscreen: .fullscreenDefault)
+        XCTAssertTrue(defaults.duplicateBindings().isEmpty)
+    }
+
+    func testRecordingUnchangedBindingDoesNotConflictWithItself() {
+        let hotkeys = OctoshotHotkeySet(area: .areaDefault, window: .windowDefault, fullscreen: .fullscreenDefault)
+        for (target, binding) in hotkeys.allBindings {
+            XCTAssertNil(SymbolicHotkeyPlist.recordingConflict(
+                candidate: binding, replacing: target, octoshot: hotkeys, systemEntries: []
+            ))
+        }
+    }
+
+    func testRecordingAllowsDisabledSystemShortcuts() {
+        let hotkeys = OctoshotHotkeySet(
+            area: HotkeyBinding(keyCode: 0, modifiers: HotkeyCarbonModifiers.command),
+            window: HotkeyBinding(keyCode: 1, modifiers: HotkeyCarbonModifiers.command),
+            fullscreen: HotkeyBinding(keyCode: 2, modifiers: HotkeyCarbonModifiers.command)
+        )
+        let entries = ScreenshotSymbolicHotkeyID.trackedIDs.compactMap { id -> ResolvedSymbolicHotkey? in
+            guard let binding = SymbolicHotkeyPlist.stockBinding(for: id) else { return nil }
+            return ResolvedSymbolicHotkey(id: id, enabled: false, binding: binding, usesStockDefaults: false)
+        }
+        for entry in entries {
+            XCTAssertNil(SymbolicHotkeyPlist.recordingConflict(
+                candidate: entry.binding, replacing: "area",
+                octoshot: hotkeys,
+                systemEntries: entries
+            ))
+        }
+    }
+
+    func testRecordingDetectsEveryEnabledSystemScreenshotShortcut() {
+        let hotkeys = OctoshotHotkeySet(
+            area: HotkeyBinding(keyCode: 0, modifiers: HotkeyCarbonModifiers.command),
+            window: HotkeyBinding(keyCode: 1, modifiers: HotkeyCarbonModifiers.command),
+            fullscreen: HotkeyBinding(keyCode: 2, modifiers: HotkeyCarbonModifiers.command)
+        )
+        let entries = SymbolicHotkeyPlist.loadScreenshotEntries(from: [:])
+        for entry in entries {
+            XCTAssertEqual(SymbolicHotkeyPlist.recordingConflict(
+                candidate: entry.binding, replacing: "area", octoshot: hotkeys, systemEntries: entries
+            ), "system_duplicate")
+        }
+    }
+
     func testParsesScreenshotParametersOrder() {
         // ⌘⇧3 — parameters (ascii, keyCode, symbolicModifiers)
         let binding = SymbolicHotkeyPlist.binding(fromParameters: [51, 20, 1_179_648])

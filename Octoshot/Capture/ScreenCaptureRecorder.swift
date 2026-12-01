@@ -30,13 +30,18 @@ final class ScreenCaptureRecorder: NSObject {
     private var gifDisplayID: CGDirectDisplayID?
     private var captureAnchor: CGPoint = .zero
     private var stopPanel: RecordingStopPanelController?
+    private var session = CaptureSession()
+    private var isStopping = false
+    private let escapeMonitor = CaptureEscapeMonitor()
+
+    var isBusy: Bool { session.isActive || isStopping }
 
     private override init() {
         super.init()
     }
 
     func startRegion(_ region: CGRect, kind: RecordingKind, displayID: UInt32? = nil) {
-        guard !isRecording else { return }
+        guard !isBusy else { return }
         var region = region
         if let displayID {
             guard let screen = ScreenCaptureService.screen(for: displayID) else {
@@ -53,15 +58,16 @@ final class ScreenCaptureRecorder: NSObject {
         self.kind = kind
         self.captureRegion = region
         captureAnchor = CGPoint(x: region.midX, y: region.midY)
+        guard let sessionID = beginSession() else { return }
         if kind == .gif {
-            do { try startGIFCapture() } catch { showError(error) }
+            startGIFCapture(sessionID: sessionID)
             return
         }
-        Task { await startStream(for: region, kind: kind) }
+        Task { await startStream(for: region, sessionID: sessionID) }
     }
 
     func startFullscreen(kind: RecordingKind, displayID: UInt32? = nil) {
-        guard !isRecording else { return }
+        guard !isBusy else { return }
         self.kind = kind
         self.captureRegion = nil
         gifDisplayID = displayID ?? ScreenCaptureService.displayID(at: NSEvent.mouseLocation)
@@ -70,25 +76,60 @@ final class ScreenCaptureRecorder: NSObject {
             return
         }
         captureAnchor = CGPoint(x: screen.frame.midX, y: screen.frame.midY)
+        guard let sessionID = beginSession() else { return }
         if kind == .gif {
-            do { try startGIFCapture() } catch { showError(error) }
+            startGIFCapture(sessionID: sessionID)
             return
         }
-        Task { await startFullscreenStream(kind: kind) }
+        Task { await startFullscreenStream(sessionID: sessionID) }
     }
 
     func stop() {
+        guard isRecording else { return }
+        session.end()
+        isRecording = false
+        isStopping = true
+        hideStopControls()
+        notifyRecordingChanged()
         Task { await stopRecording() }
     }
 
-    private func startFullscreenStream(kind: RecordingKind) async {
+    private func beginSession() -> UUID? {
+        guard let sessionID = session.begin() else { return nil }
+        isRecording = true
+        stopPanel = RecordingStopPanelController.shared
+        stopPanel?.show(captureAnchor: captureAnchor, onStop: { [weak self] in self?.stop() })
+        escapeMonitor.start { [weak self] in self?.stop() }
+        notifyRecordingChanged()
+        return sessionID
+    }
+
+    private func hideStopControls() {
+        escapeMonitor.stop()
+        stopPanel?.hide()
+        stopPanel = nil
+    }
+
+    private func failSession(_ sessionID: UUID, error: Error) {
+        guard session.isCurrent(sessionID) else { return }
+        session.end()
+        isRecording = false
+        hideStopControls()
+        notifyRecordingChanged()
+        showError(error)
+    }
+
+    private func startFullscreenStream(sessionID: UUID) async {
         do {
+            guard session.isCurrent(sessionID) else { return }
             let content = try await ScreenCaptureService.shared.shareableContent()
+            guard session.isCurrent(sessionID) else { return }
             guard let display = content.displays.first(where: { $0.displayID == gifDisplayID }) else {
                 throw CaptureError.noDisplays
             }
             let screen = NSScreen.screens.first { $0.displayID == display.displayID }
             let filter = await ScreenCaptureService.shared.displayFilter(for: display, content: content)
+            guard session.isCurrent(sessionID) else { return }
             let config = SCStreamConfiguration()
             let scale = screen?.backingScaleFactor ?? 2
             config.width = Int(CGFloat(display.width) * scale)
@@ -96,15 +137,17 @@ final class ScreenCaptureRecorder: NSObject {
             config.showsCursor = AppSettings.shared.recordShowCursor
             config.ignoreShadowsDisplay = !AppSettings.shared.captureWindowWithShadow
             config.captureResolution = .best
-            try await beginRecording(filter: filter, configuration: config, kind: kind)
+            try await beginRecording(filter: filter, configuration: config, sessionID: sessionID)
         } catch {
-            showError(error)
+            failSession(sessionID, error: error)
         }
     }
 
-    private func startStream(for region: CGRect, kind: RecordingKind) async {
+    private func startStream(for region: CGRect, sessionID: UUID) async {
         do {
+            guard session.isCurrent(sessionID) else { return }
             let content = try await ScreenCaptureService.shared.shareableContent()
+            guard session.isCurrent(sessionID) else { return }
             guard let screen = NSScreen.screens.first(where: { $0.frame.contains(captureAnchor) }),
                   let display = content.displays.first(where: { $0.displayID == screen.displayID })
             else { throw CaptureError.noDisplays }
@@ -117,6 +160,7 @@ final class ScreenCaptureRecorder: NSObject {
             )
             let scale = screen.backingScaleFactor
             let filter = await ScreenCaptureService.shared.displayFilter(for: display, content: content)
+            guard session.isCurrent(sessionID) else { return }
             let config = SCStreamConfiguration()
             config.sourceRect = source
             config.width = Int(intersection.width * scale)
@@ -124,20 +168,18 @@ final class ScreenCaptureRecorder: NSObject {
             config.showsCursor = AppSettings.shared.recordShowCursor
             config.ignoreShadowsDisplay = !AppSettings.shared.captureWindowWithShadow
             config.captureResolution = .best
-            try await beginRecording(filter: filter, configuration: config, kind: kind)
+            try await beginRecording(filter: filter, configuration: config, sessionID: sessionID)
         } catch {
-            showError(error)
+            failSession(sessionID, error: error)
         }
     }
 
-    private func beginRecording(filter: SCContentFilter, configuration: SCStreamConfiguration, kind: RecordingKind) async throws {
-        if kind == .gif {
-            try startGIFCapture()
-            return
-        }
-
+    private func beginRecording(filter: SCContentFilter, configuration: SCStreamConfiguration, sessionID: UUID) async throws {
         let url = temporaryMovieURL()
-        outputURL = url
+        var started = false
+        defer {
+            if !started { try? FileManager.default.removeItem(at: url) }
+        }
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264,
@@ -150,65 +192,68 @@ final class ScreenCaptureRecorder: NSObject {
         writer.add(input)
 
         let output = RecorderStreamOutput(writer: writer, input: input)
-        streamOutput = output
-
         let stream = SCStream(filter: filter, configuration: configuration, delegate: nil)
-        try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: output.queue)
-        try await stream.startCapture()
+        do {
+            try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: output.queue)
+            try await stream.startCapture()
+        } catch {
+            try? await stream.stopCapture()
+            writer.cancelWriting()
+            throw error
+        }
+        guard session.isCurrent(sessionID) else {
+            try? await stream.stopCapture()
+            writer.cancelWriting()
+            return
+        }
 
         self.stream = stream
         self.assetWriter = writer
         self.videoInput = input
+        self.streamOutput = output
+        self.outputURL = url
         writer.startWriting()
-
-        isRecording = true
-        notifyRecordingChanged()
-        stopPanel = RecordingStopPanelController.shared
-        stopPanel?.show(captureAnchor: captureAnchor, onStop: { [weak self] in self?.stop() })
+        started = true
     }
 
-    private func startGIFCapture() throws {
+    private func startGIFCapture(sessionID: UUID) {
         gifFrames = []
         let fps = AppSettings.shared.gifFPS
         gifTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / fps, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.captureGIFFrame() }
+            Task { @MainActor in await self?.captureGIFFrame(sessionID: sessionID) }
         }
-        isRecording = true
-        notifyRecordingChanged()
-        stopPanel = RecordingStopPanelController.shared
-        stopPanel?.show(captureAnchor: captureAnchor, onStop: { [weak self] in self?.stop() })
-        Task { await captureGIFFrame() }
+        Task { await captureGIFFrame(sessionID: sessionID) }
     }
 
-    private func captureGIFFrame() async {
+    private func captureGIFFrame(sessionID: UUID) async {
+        guard session.isCurrent(sessionID) else { return }
         guard let region = captureRegion else {
-            await captureFullscreenGIFFrame()
+            await captureFullscreenGIFFrame(sessionID: sessionID)
             return
         }
         guard let image = try? await ScreenCaptureService.shared.captureRegion(
             globalRect: region,
             showsCursor: AppSettings.shared.recordShowCursor
         ) else { return }
+        guard session.isCurrent(sessionID) else { return }
         gifFrames.append(image)
     }
 
-    private func captureFullscreenGIFFrame() async {
+    private func captureFullscreenGIFFrame(sessionID: UUID) async {
         guard let content = try? await ScreenCaptureService.shared.shareableContent(),
+              session.isCurrent(sessionID),
               let display = content.displays.first(where: { $0.displayID == gifDisplayID }),
               let image = try? await ScreenCaptureService.shared.captureFullscreen(
                   display: display,
                   showsCursor: AppSettings.shared.recordShowCursor
               )
         else { return }
+        guard session.isCurrent(sessionID) else { return }
         gifFrames.append(image)
     }
 
     private func stopRecording() async {
-        guard isRecording else { return }
-        isRecording = false
-        stopPanel?.hide()
-        stopPanel = nil
-        notifyRecordingChanged()
+        defer { isStopping = false }
 
         if kind == .gif {
             gifTimer?.invalidate()
@@ -226,6 +271,8 @@ final class ScreenCaptureRecorder: NSObject {
             await writer.finishWriting()
             if writer.status == .completed {
                 CaptureCoordinator.shared.presentCapturedMovie(at: url, captureAnchor: captureAnchor)
+            } else {
+                try? FileManager.default.removeItem(at: url)
             }
         }
         assetWriter = nil
@@ -248,6 +295,7 @@ final class ScreenCaptureRecorder: NSObject {
                 CaptureCoordinator.shared.presentCapturedGIF(at: url, preview: preview, captureAnchor: captureAnchor)
             }
         } catch {
+            try? FileManager.default.removeItem(at: url)
             showError(error)
         }
         gifFrames = []
@@ -303,20 +351,28 @@ final class RecordingStopPanelController {
 
     func show(captureAnchor: CGPoint, onStop: @escaping () -> Void) {
         stopTarget.onStop = onStop
-        let button = NSButton(title: "Stop Recording", target: stopTarget, action: #selector(RecordingStopTarget.stopPressed))
+        let button = NSButton(title: OctoshotL10n.text("Stop Recording (Esc)"), target: stopTarget, action: #selector(RecordingStopTarget.stopPressed))
         button.bezelStyle = .rounded
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: 160, height: 44))
-        button.frame = NSRect(x: 16, y: 8, width: 128, height: 28)
+        button.sizeToFit()
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: button.frame.width + 32, height: 44))
+        button.setFrameOrigin(NSPoint(x: 16, y: 8))
         view.addSubview(button)
 
         if panel == nil {
             let panel = NSPanel(contentRect: view.bounds, styleMask: [.nonactivatingPanel, .titled], backing: .buffered, defer: false)
-            panel.title = "Recording"
+            panel.title = OctoshotL10n.text("Recording")
             FullScreenOverlaySupport.configureFloatingOverlayPanel(panel)
             self.panel = panel
         }
         panel?.contentView = view
-        panel?.setFrameOrigin(CGPoint(x: captureAnchor.x - 80, y: captureAnchor.y - 22))
+        panel?.setContentSize(view.bounds.size)
+        if let panel, let screen = NSScreen.screens.first(where: { $0.frame.contains(captureAnchor) }) ?? NSScreen.main {
+            let visible = screen.visibleFrame
+            panel.setFrameOrigin(CGPoint(
+                x: min(max(captureAnchor.x - panel.frame.width / 2, visible.minX), visible.maxX - panel.frame.width),
+                y: min(max(captureAnchor.y - panel.frame.height / 2, visible.minY), visible.maxY - panel.frame.height)
+            ))
+        }
         panel?.orderFrontRegardless()
         panel?.makeKey()
     }

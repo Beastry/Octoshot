@@ -3,6 +3,10 @@ import ScreenCaptureKit
 import SwiftUI
 import OctoshotCore
 
+extension Notification.Name {
+    static let octoshotCaptureStateDidChange = Notification.Name("OctoshotCaptureStateDidChange")
+}
+
 @MainActor
 final class CaptureCoordinator {
     static let shared = CaptureCoordinator()
@@ -13,37 +17,63 @@ final class CaptureCoordinator {
     private let annotation = AnnotationWindowController()
 
     private var isCapturing = false
+    private var selectionSession = CaptureSession()
+    private var cancelSelection: (() -> Void)?
+
+    var isSelecting: Bool { selectionSession.isActive }
+
+    var hasActiveCapture: Bool {
+        isSelecting || ScrollingCaptureController.shared.isCapturing || ScreenCaptureRecorder.shared.isRecording
+    }
 
     private init() {
         areaSelection.onComplete = { [weak self] rect, mode in
-            Task { await self?.handleAreaSelection(rect, mode: mode) }
+            guard let self, let sessionID = selectionSession.id else { return }
+            Task {
+                guard self.selectionSession.isCurrent(sessionID) else { return }
+                self.endSelection()
+                await self.handleAreaSelection(rect, mode: mode)
+            }
         }
-        areaSelection.onCancel = { [weak self] in self?.isCapturing = false }
+        areaSelection.onCancel = { [weak self] in self?.selectionCancelled() }
 
         windowSelection.onComplete = { [weak self] window, anchor in
-            Task { await self?.performWindowCapture(window, captureAnchor: anchor) }
+            guard let self, let sessionID = selectionSession.id else { return }
+            Task {
+                guard self.selectionSession.isCurrent(sessionID) else { return }
+                self.endSelection()
+                await self.performWindowCapture(window, captureAnchor: anchor)
+            }
         }
-        windowSelection.onCancel = { [weak self] in self?.isCapturing = false }
+        windowSelection.onCancel = { [weak self] in self?.selectionCancelled() }
     }
 
     func startAreaCapture(displayID: UInt32? = nil, mode: AreaCaptureMode? = nil) {
-        Task {
+        Task { [self] in
             do { try CaptureDisplaySelection.validateActive(displayID) } catch { finishWithError(error); return }
             guard await beginCaptureFlow() else { return }
+            _ = selectionSession.begin()
+            cancelSelection = { [weak self] in self?.areaSelection.cancel() }
             areaSelection.begin(displayID: displayID, mode: mode)
+            notifyCaptureChanged()
         }
     }
 
     func startWindowCapture(displayID: UInt32? = nil) {
-        Task {
+        Task { [self] in
             do { try CaptureDisplaySelection.validateActive(displayID) } catch { finishWithError(error); return }
             guard await beginCaptureFlow() else { return }
+            guard let sessionID = selectionSession.begin() else { return }
+            cancelSelection = { [weak self] in self?.windowSelection.cancel() }
+            notifyCaptureChanged()
             do {
                 let content = try await ScreenCaptureService.shared.shareableContent()
+                guard selectionSession.isCurrent(sessionID) else { return }
                 ScreenRecordingAccessCache.shared.lastKnownGranted = true
                 let appWindows = ShareableWindowFilter.pickableWindows(from: content)
                 windowSelection.begin(windows: appWindows, displayID: displayID)
             } catch {
+                guard selectionSession.isCurrent(sessionID) else { return }
                 await PermissionManager.handleCaptureFailure(error)
                 finishWithError(error)
             }
@@ -67,10 +97,36 @@ final class CaptureCoordinator {
         ScreenCaptureRecorder.shared.stop()
     }
 
+    func recoverActiveCapture() {
+        if let cancelSelection {
+            cancelSelection()
+        } else if ScrollingCaptureController.shared.isCapturing {
+            ScrollingCaptureController.shared.cancel()
+        } else {
+            stopRecording()
+        }
+    }
+
+    private func selectionCancelled() {
+        endSelection()
+        isCapturing = false
+        CaptureFollowUpState.shared.areaFollowUp = .standard
+    }
+
+    private func endSelection() {
+        selectionSession.end()
+        cancelSelection = nil
+        notifyCaptureChanged()
+    }
+
+    private func notifyCaptureChanged() {
+        NotificationCenter.default.post(name: .octoshotCaptureStateDidChange, object: nil)
+    }
+
     private func beginCaptureFlow() async -> Bool {
-        if isCapturing { return false }
-        await PermissionManager.prepareForCaptureIfNeeded()
+        if isCapturing || ScrollingCaptureController.shared.isCapturing || ScreenCaptureRecorder.shared.isBusy { return false }
         isCapturing = true
+        await PermissionManager.prepareForCaptureIfNeeded()
         return true
     }
 
@@ -322,6 +378,8 @@ final class CaptureCoordinator {
     }
 
     private func finishWithError(_ error: Error) {
+        cancelSelection?()
+        endSelection()
         isCapturing = false
         let alert = NSAlert(error: error)
         alert.runModal()

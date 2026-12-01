@@ -45,6 +45,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             name: .octoshotRecordingStateDidChange,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleRecordingStateChanged),
+            name: .octoshotCaptureStateDidChange,
+            object: nil
+        )
 
         PermissionManager.installActivationRefresh()
         Task {
@@ -103,10 +109,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         menu.addItem(captureItem("Capture Fullscreen", shortcut: settings.hotkeyFullscreen, action: #selector(captureFullscreen)))
         menu.addItem(.separator())
 
-        if ScreenCaptureRecorder.shared.isRecording {
-            let stopItem = menuItem("Stop Recording", action: #selector(stopRecording))
+        if CaptureCoordinator.shared.hasActiveCapture {
+            let title = ScreenCaptureRecorder.shared.isRecording
+                ? OctoshotL10n.text("Stop Recording")
+                : OctoshotL10n.text("Cancel Capture")
+            let stopItem = menuItem(title, action: #selector(recoverActiveCapture))
             stopItem.attributedTitle = NSAttributedString(
-                string: "Stop Recording",
+                string: title,
                 attributes: [.foregroundColor: NSColor.systemRed]
             )
             menu.addItem(stopItem)
@@ -188,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     @objc private func handleRecordingStateChanged() {
         updateStatusItemImage()
         rebuildMenu()
+        applyMenuBarVisibility()
     }
 
     @objc private func recordFullscreenVideo() {
@@ -198,12 +208,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         CaptureCoordinator.shared.startFullscreenRecording(video: false)
     }
 
-    @objc private func stopRecording() {
-        CaptureCoordinator.shared.stopRecording()
+    @objc private func recoverActiveCapture() {
+        CaptureCoordinator.shared.recoverActiveCapture()
     }
 
     private func applyMenuBarVisibility() {
-        if AppSettings.shared.showMenuBarIcon {
+        if AppSettings.shared.showMenuBarIcon || CaptureCoordinator.shared.hasActiveCapture {
             statusItem?.isVisible = true
         } else {
             statusItem?.isVisible = false

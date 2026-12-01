@@ -35,6 +35,14 @@ struct SettingsShortcutsPane: View {
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
+                if !SystemScreenshotHotkeys.octoshotHotkeySet(from: settings).duplicateBindings().isEmpty {
+                    Label(OctoshotL10n.hotkeyConflictOctoshot, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                Text(OctoshotL10n.text("Conflict checks cover Octoshot and enabled macOS screenshot shortcuts, not all third-party app shortcuts."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Button(OctoshotL10n.hotkeyResetDefaults) { settings.resetHotkeysToDefaults() }
             } header: {
                 Label(OctoshotL10n.hotkeyOctoshotSection, systemImage: "keyboard")
@@ -105,6 +113,9 @@ struct SettingsShortcutsPane: View {
             }
         }
         .onAppear { reloadSystem() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            reloadSystem()
+        }
     }
 
     private func reloadSystem() {
