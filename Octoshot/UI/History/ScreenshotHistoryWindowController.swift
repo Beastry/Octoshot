@@ -27,11 +27,40 @@ final class ScreenshotHistoryWindowController {
     }
 }
 
+private enum HistoryItem: Identifiable {
+    case screenshot(ScreenshotHistoryEntry)
+    case inbox(LocalInboxRecord)
+
+    var id: String {
+        switch self {
+        case .screenshot(let entry): return "screenshot:\(entry.url.absoluteString)"
+        case .inbox(let record): return "inbox:\(record.id.uuidString)"
+        }
+    }
+
+    var date: Date {
+        switch self {
+        case .screenshot(let entry): return entry.modifiedAt
+        case .inbox(let record): return record.createdAt
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .screenshot(let entry): return entry.filename
+        case .inbox(let record): return record.text
+        }
+    }
+}
+
 struct ScreenshotHistoryView: View {
-    @State private var entries: [ScreenshotHistoryEntry] = []
-    @State private var selection: URL?
+    @State private var entries: [HistoryItem] = []
+    @State private var selection: String?
     @State private var previewImage: NSImage?
     @State private var loadToken = UUID()
+    @State private var editorKind: LocalInboxRecord.Kind?
+
+    private let inboxStore = LocalInboxStore()
 
     private let thumbSize: CGFloat = 96
     private let columns = [GridItem(.adaptive(minimum: 108), spacing: 8)]
@@ -48,7 +77,7 @@ struct ScreenshotHistoryView: View {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 8) {
                             ForEach(entries) { entry in
-                                thumbnailCell(entry)
+                                itemCell(entry)
                             }
                         }
                         .padding(8)
@@ -58,6 +87,8 @@ struct ScreenshotHistoryView: View {
             .navigationTitle(OctoshotL10n.historyWindowTitle)
             .toolbar {
                 ToolbarItemGroup {
+                    Button(OctoshotL10n.inboxAddLink) { editorKind = .link }
+                    Button(OctoshotL10n.inboxAddNote) { editorKind = .note }
                     Button(OctoshotL10n.historyRefresh) { reload() }
                     Button(OctoshotL10n.historyOpenFolder) {
                         NSWorkspace.shared.open(AppSettings.shared.saveDirectory)
@@ -74,12 +105,41 @@ struct ScreenshotHistoryView: View {
         .onChange(of: selection) { _, newValue in
             loadPreview(for: newValue)
         }
+        .sheet(isPresented: Binding(
+            get: { editorKind != nil },
+            set: { if !$0 { editorKind = nil } }
+        )) {
+            if let kind = editorKind {
+                InboxItemEditor(kind: kind, store: inboxStore) { record in
+                    editorKind = nil
+                    reload()
+                    selection = HistoryItem.inbox(record).id
+                }
+            }
+        }
     }
 
     @ViewBuilder
-    private func thumbnailCell(_ entry: ScreenshotHistoryEntry) -> some View {
-        let isSelected = selection == entry.url
-        HistoryThumbnailView(url: entry.url, size: thumbSize)
+    private func itemCell(_ entry: HistoryItem) -> some View {
+        let isSelected = selection == entry.id
+        VStack(spacing: 4) {
+            Group {
+                switch entry {
+                case .screenshot(let screenshot):
+                    HistoryThumbnailView(url: screenshot.url, size: thumbSize)
+                case .inbox(let record):
+                    VStack(spacing: 6) {
+                        Image(systemName: record.kind == .link ? "link" : "note.text")
+                            .font(.title2)
+                        Text(record.kind == .link ? OctoshotL10n.inboxLink : OctoshotL10n.inboxNote)
+                            .font(.caption)
+                        Text(record.text)
+                            .font(.caption)
+                            .lineLimit(2)
+                    }
+                    .padding(4)
+                }
+            }
             .frame(width: thumbSize, height: thumbSize)
             .background(isSelected ? Color.accentColor.opacity(0.2) : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -87,18 +147,61 @@ struct ScreenshotHistoryView: View {
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(isSelected ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: isSelected ? 2 : 1)
             )
-            .help(entry.filename)
-            .onTapGesture {
-                selection = entry.url
+            Text(entry.date, style: .date)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .contentShape(Rectangle())
+        .help(entry.title)
+        .onTapGesture {
+            selection = entry.id
+        }
+        .contextMenu {
+            switch entry {
+            case .screenshot(let screenshot): historyActions(for: screenshot.url)
+            case .inbox(let record): inboxActions(for: record)
             }
-            .contextMenu {
-                historyActions(for: entry.url)
-            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { selection = entry.id }
     }
 
     @ViewBuilder
     private var detailPane: some View {
-        if let url = selection, let image = previewImage {
+        if let entry = entries.first(where: { $0.id == selection }) {
+            switch entry {
+            case .screenshot(let screenshot):
+                screenshotDetail(url: screenshot.url)
+            case .inbox(let record):
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text(record.kind == .link ? OctoshotL10n.inboxLink : OctoshotL10n.inboxNote)
+                            .font(.headline)
+                        Spacer()
+                        inboxActions(for: record)
+                    }
+                    Text(record.createdAt, style: .date)
+                        .foregroundStyle(.secondary)
+                    ScrollView {
+                        Text(record.text)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding()
+            }
+        } else {
+            ContentUnavailableView(
+                OctoshotL10n.historyEmptySelection,
+                systemImage: "photo"
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func screenshotDetail(url: URL) -> some View {
+        if let image = previewImage {
             VStack(spacing: 0) {
                 HStack {
                     Text(url.lastPathComponent)
@@ -117,10 +220,37 @@ struct ScreenshotHistoryView: View {
                     .padding()
             }
         } else {
-            ContentUnavailableView(
-                OctoshotL10n.historyEmptySelection,
-                systemImage: "photo"
-            )
+            VStack(spacing: 12) {
+                Text(url.lastPathComponent)
+                Button(OctoshotL10n.historyRevealInFinder) { ScreenshotHistoryStore.revealInFinder(url: url) }
+                Button(OctoshotL10n.historyDelete, role: .destructive) { confirmDelete(url: url) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func inboxActions(for record: LocalInboxRecord) -> some View {
+        if let url = record.url {
+            Button(OctoshotL10n.ocrCopy) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(url.absoluteString, forType: .string)
+            }
+            Button(OctoshotL10n.inboxOpenLink) { NSWorkspace.shared.open(url) }
+        }
+        Button(OctoshotL10n.historyDelete, role: .destructive) {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = OctoshotL10n.inboxDeleteTitle
+            alert.informativeText = OctoshotL10n.inboxDeleteMessage
+            alert.addButton(withTitle: OctoshotL10n.historyDelete)
+            alert.addButton(withTitle: OctoshotL10n.historyCancel)
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            do {
+                try inboxStore.delete(id: record.id)
+                reload()
+            } catch {
+                showInboxError(error)
+            }
         }
     }
 
@@ -148,24 +278,41 @@ struct ScreenshotHistoryView: View {
     }
 
     private func reload() {
-        entries = ScreenshotHistoryStore.loadEntries()
-        if let selection, !entries.contains(where: { $0.url == selection }) {
-            self.selection = entries.first?.url
+        var items = ScreenshotHistoryStore.loadEntries().map(HistoryItem.screenshot)
+        do {
+            items += try inboxStore.load().map(HistoryItem.inbox)
+        } catch {
+            showInboxError(error)
+        }
+        entries = items.sorted {
+            if $0.date != $1.date { return $0.date > $1.date }
+            return $0.id < $1.id
+        }
+        if let selection, !entries.contains(where: { $0.id == selection }) {
+            self.selection = entries.first?.id
         } else if selection == nil {
-            selection = entries.first?.url
+            selection = entries.first?.id
         }
         loadPreview(for: selection)
     }
 
-    private func loadPreview(for url: URL?) {
+    private func showInboxError(_ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = OctoshotL10n.inboxError
+        alert.informativeText = error.localizedDescription
+        alert.runModal()
+    }
+
+    private func loadPreview(for id: String?) {
         let token = UUID()
         loadToken = token
         previewImage = nil
-        guard let url else { return }
+        guard case .screenshot(let screenshot) = entries.first(where: { $0.id == id }) else { return }
+        let url = screenshot.url
         Task.detached(priority: .userInitiated) {
             let image = NSImage(contentsOf: url)
             await MainActor.run {
-                guard loadToken == token, selection == url else { return }
+                guard loadToken == token, selection == id else { return }
                 previewImage = image
             }
         }
@@ -181,16 +328,62 @@ struct ScreenshotHistoryView: View {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         do {
             try ScreenshotHistoryStore.delete(url: url)
-            if selection == url {
-                selection = nil
-                previewImage = nil
-            }
             reload()
         } catch {
             let err = NSAlert()
             err.messageText = OctoshotL10n.historyDeleteFailed
             err.informativeText = error.localizedDescription
             err.runModal()
+        }
+    }
+}
+
+private struct InboxItemEditor: View {
+    let kind: LocalInboxRecord.Kind
+    let store: LocalInboxStore
+    let onSave: (LocalInboxRecord) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var errorMessage: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(kind == .link ? OctoshotL10n.inboxAddLink : OctoshotL10n.inboxAddNote)
+                .font(.headline)
+            if kind == .link {
+                TextField(OctoshotL10n.inboxLinkPrompt, text: $text)
+                    .textFieldStyle(.roundedBorder)
+            } else {
+                TextEditor(text: $text)
+                    .frame(minHeight: 160)
+                    .accessibilityLabel(OctoshotL10n.inboxNote)
+            }
+            if let errorMessage {
+                Text(errorMessage).foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button(OctoshotL10n.historyCancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(OctoshotL10n.inboxSave) { save() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 440)
+    }
+
+    private func save() {
+        do {
+            let record = try kind == .link ? store.addLink(text) : store.addNote(text)
+            onSave(record)
+        } catch LocalInboxStoreError.invalidLink {
+            errorMessage = OctoshotL10n.inboxInvalidLink
+        } catch LocalInboxStoreError.emptyNote {
+            errorMessage = OctoshotL10n.inboxEmptyNote
+        } catch {
+            errorMessage = "\(OctoshotL10n.inboxError)\n\(error.localizedDescription)"
         }
     }
 }

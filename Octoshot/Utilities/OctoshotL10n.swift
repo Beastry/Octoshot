@@ -186,7 +186,7 @@ enum OctoshotL10n {
     }
 
     static var historyWindowTitle: String {
-        text("Screenshot History", comment: "History browser window title")
+        text("Screenshot History · Local Inbox", comment: "Mixed local history window title")
     }
 
     static var historyMenuItem: String {
@@ -194,11 +194,26 @@ enum OctoshotL10n {
     }
 
     static var historyEmptySelection: String {
-        text("Select a screenshot", comment: "History detail placeholder")
+        text("Select an item", comment: "History detail placeholder")
     }
 
     static var historyEmptyLibrary: String {
-        text("No screenshots in the save folder", comment: "History empty state")
+        text("No screenshots, links, or notes yet", comment: "History empty state")
+    }
+
+    static var inboxAddLink: String { text("Add Link", comment: "Inbox toolbar and editor") }
+    static var inboxAddNote: String { text("Add Note", comment: "Inbox toolbar and editor") }
+    static var inboxLink: String { text("Link", comment: "Inbox item type") }
+    static var inboxNote: String { text("Note", comment: "Inbox item type") }
+    static var inboxLinkPrompt: String { text("URL (https:// or http://)", comment: "Link field label") }
+    static var inboxSave: String { text("Save", comment: "Save inbox item") }
+    static var inboxOpenLink: String { text("Open Link", comment: "Open in default browser") }
+    static var inboxInvalidLink: String { text("Enter a valid http:// or https:// URL.", comment: "Link validation") }
+    static var inboxEmptyNote: String { text("Enter some note text.", comment: "Note validation") }
+    static var inboxError: String { text("Could not update the local inbox.", comment: "Inbox read or write error") }
+    static var inboxDeleteTitle: String { text("Delete this inbox item?", comment: "Inbox delete confirmation") }
+    static var inboxDeleteMessage: String {
+        text("Only this link or note will be removed from the local inbox.", comment: "Inbox delete explanation")
     }
 
     static var historyRefresh: String {
