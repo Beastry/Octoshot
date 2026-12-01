@@ -19,6 +19,10 @@ struct SettingsDiaryPane: View {
                                subtitle: OctoshotL10n.text("A local diary, with eight helping hands"),
                                systemImage: "book.closed")
             Toggle(OctoshotL10n.text("Enable diary"), isOn: binding(\.enabled))
+            Text(model.captureStatusText).font(.callout).foregroundStyle(.secondary)
+            if model.settings.enabled {
+                Button(model.pauseActionText) { model.togglePause() }
+            }
             DatePicker(OctoshotL10n.text("Daily report time"), selection: time, displayedComponents: .hourAndMinute)
             Picker(OctoshotL10n.text("Keep diary records"), selection: binding(\.retentionDays)) {
                 Text(OctoshotL10n.text("7 days")).tag(Int?.some(7))
@@ -62,7 +66,7 @@ struct SettingsDiaryPane: View {
                 .font(.caption).foregroundStyle(.secondary)
             Text(OctoshotL10n.text("Diary stays on this Mac, encrypted and never uploaded. Markdown exports are unencrypted."))
                 .font(.callout).foregroundStyle(.secondary)
-            Text(OctoshotL10n.text("This milestone reads existing records without starting live capture. Missing roasts never block a text report."))
+            Text(OctoshotL10n.text("Off by default. Only enabling diary starts local activity sampling. Turn it off or pause at any time; data stays on this Mac. Missing roasts never block a text report."))
                 .font(.callout).foregroundStyle(.secondary)
             if let error = model.error { Text(error).foregroundStyle(.red) }
         }

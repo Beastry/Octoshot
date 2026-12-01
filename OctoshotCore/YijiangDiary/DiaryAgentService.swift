@@ -132,18 +132,21 @@ public final class DiaryAgentService {
     private let store: () throws -> DiaryStore
     private let loadSettings: () throws -> DiarySettings
     private let saveSettings: (DiarySettings) throws -> Void
+    private let beforePurge: () throws -> Void
     private let calendar: Calendar
     private let clock: () -> Date
 
     public init(store: @escaping () throws -> DiaryStore,
                 loadSettings: @escaping () throws -> DiarySettings,
                 saveSettings: @escaping (DiarySettings) throws -> Void,
-                calendar: Calendar = .current, clock: @escaping () -> Date = Date.init) {
+                calendar: Calendar = .current, clock: @escaping () -> Date = Date.init,
+                beforePurge: @escaping () throws -> Void = {}) {
         self.store = store
         self.loadSettings = loadSettings
         self.saveSettings = saveSettings
         self.calendar = calendar
         self.clock = clock
+        self.beforePurge = beforePurge
     }
 
     public func handle(_ request: DiaryAgentRequest) -> DiaryAgentResponse {
@@ -185,6 +188,7 @@ public final class DiaryAgentService {
             try saveSettings(settings)
         case .purge:
             guard request.confirmed else { throw DiaryAgentError("purge requires --confirm") }
+            try beforePurge()
             try store().deleteAll()
         case .status:
             break

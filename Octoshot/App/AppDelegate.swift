@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import OctoshotCore
 import UserNotifications
 
@@ -7,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var statusItem: NSStatusItem?
     private let hotkeyManager = HotkeyManager()
     private var receivedAutomationURL = false
+    private var diaryChanges: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = Updater.shared
@@ -17,6 +19,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         setupStatusItem()
         UNUserNotificationCenter.current().delegate = self
         DiaryReportCoordinator.shared.reschedule()
+        DiaryReportCoordinator.shared.startCapture()
+        diaryChanges = DiaryReportCoordinator.shared.objectWillChange.sink { [weak self] in
+            Task { @MainActor in self?.rebuildMenu() }
+        }
         setupHelpMenu()
         applyMenuBarVisibility()
         setupHotkeys()
@@ -66,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        DiaryReportCoordinator.shared.stopCapture()
         hotkeyManager.unregisterAll()
     }
 
@@ -85,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     @objc private func openTodayDiary() { DiaryReportCoordinator.shared.open(day: Date()) }
+    @objc private func toggleDiaryPause() { DiaryReportCoordinator.shared.togglePause() }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         if urls.contains(where: { $0.scheme?.lowercased() == "octoshot" }) { receivedAutomationURL = true }
@@ -156,6 +164,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         settingsItem.keyEquivalentModifierMask = .command
         menu.addItem(settingsItem)
         menu.addItem(menuItem(OctoshotL10n.text("Read today's diary"), action: #selector(openTodayDiary)))
+        menu.addItem(NSMenuItem(title: DiaryReportCoordinator.shared.captureStatusText, action: nil, keyEquivalent: ""))
+        if DiaryReportCoordinator.shared.settings.enabled {
+            menu.addItem(menuItem(DiaryReportCoordinator.shared.pauseActionText, action: #selector(toggleDiaryPause)))
+        }
         menu.addItem(menuItem("Help…", action: #selector(openHelp)))
         menu.addItem(menuItem(OctoshotL10n.checkForUpdates, action: #selector(checkForUpdates)))
 
