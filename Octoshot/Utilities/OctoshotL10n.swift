@@ -203,6 +203,9 @@ enum OctoshotL10n {
 
     static var inboxAddLink: String { text("Add Link", comment: "Inbox toolbar and editor") }
     static var inboxAddNote: String { text("Add Note", comment: "Inbox toolbar and editor") }
+    static var inboxFilterPrompt: String { text("Filter URLs, notes, filenames", comment: "Inbox text filter field") }
+    static var inboxClearFilter: String { text("Clear Filter", comment: "Clear the inbox text filter") }
+    static var inboxNoFilterMatches: String { text("No matching items", comment: "Inbox filtered empty state") }
     static var inboxLink: String { text("Link", comment: "Inbox item type") }
     static var inboxNote: String { text("Note", comment: "Inbox item type") }
     static var inboxLinkPrompt: String { text("URL (https:// or http://)", comment: "Link field label") }

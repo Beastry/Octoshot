@@ -3,6 +3,56 @@ import XCTest
 @testable import OctoshotCore
 
 final class LocalInboxStoreTests: XCTestCase {
+    func testTextFilterMatchesCaseInsensitiveSubstring() {
+        XCTAssertTrue(LocalInboxTextFilter.matches("https://example.com", query: "ExAm"))
+        XCTAssertFalse(LocalInboxTextFilter.matches("https://example.com", query: "missing"))
+    }
+
+    func testEmptyTextFilterReturnsAllItemsInOriginalOrder() {
+        let items = ["newest note", "Screenshot-2026-12-06.png", "https://example.com"]
+        XCTAssertEqual(LocalInboxTextFilter.filter(items: items, query: "", text: { $0 }), items)
+        XCTAssertTrue(LocalInboxTextFilter.matches("", query: ""))
+        XCTAssertEqual(LocalInboxTextFilter.filter(items: [String](), query: "note", text: { $0 }), [])
+    }
+
+    func testTextFilterMatchesNoteBody() throws {
+        try withStore { store in
+            let note = try store.addNote("研究笔记\nSecond LINE with details")
+            _ = try store.addLink("https://example.com")
+            XCTAssertEqual(LocalInboxTextFilter.filter(items: try store.load(), query: "line WITH", text: { $0.text }), [note])
+        }
+    }
+
+    func testTextFilterMatchesLinkURL() throws {
+        try withStore { store in
+            let link = try store.addLink("https://example.com/Papers?q=one#abstract")
+            _ = try store.addNote("unrelated note")
+            XCTAssertEqual(LocalInboxTextFilter.filter(items: try store.load(), query: "PAPERS?q=one", text: { $0.text }), [link])
+        }
+    }
+
+    func testTextFilterMatchesScreenshotFilename() {
+        let filenames = ["Screenshot-2026-12-06.PNG", "other.png"]
+        XCTAssertEqual(LocalInboxTextFilter.filter(items: filenames, query: "SHOT-2026", text: { $0 }), [filenames[0]])
+    }
+
+    func testTextFilterPreservesChronologyAndDoesNotWriteQuery() throws {
+        try withStore { store in
+            let older = try store.addNote("Example note", createdAt: Date(timeIntervalSince1970: 10))
+            _ = try store.addNote("unrelated", createdAt: Date(timeIntervalSince1970: 20))
+            let newer = try store.addLink("https://example.com", createdAt: Date(timeIntervalSince1970: 30))
+            let fileURL = store.directory.appendingPathComponent("items.json")
+            let originalData = try Data(contentsOf: fileURL)
+            let records = try store.load()
+            XCTAssertEqual(LocalInboxTextFilter.filter(items: records, query: "EXAMPLE", text: { $0.text }), [newer, older])
+            XCTAssertEqual(LocalInboxTextFilter.filter(items: records, query: "memory-only-query", text: { $0.text }), [])
+            XCTAssertEqual(LocalInboxTextFilter.filter(items: records, query: "", text: { $0.text }), records)
+            XCTAssertEqual(try Data(contentsOf: fileURL), originalData)
+            XCTAssertEqual(try LocalInboxStore(directory: store.directory).load(), records)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.directory.path), ["items.json"])
+        }
+    }
+
     private func withStore(_ body: (LocalInboxStore) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
