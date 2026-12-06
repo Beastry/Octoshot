@@ -14,6 +14,9 @@
 "No screenshots, links, or notes yet" = "暂无截图、链接或笔记";
 "Add Link" = "添加链接";
 "Add Note" = "添加笔记";
+"Filter URLs, notes, filenames" = "过滤网址、笔记、文件名";
+"Clear Filter" = "清除过滤";
+"No matching items" = "没有匹配的条目";
 "Link" = "链接";
 "Note" = "笔记";
 "URL (https:// or http://)" = "网址（https:// 或 http://）";

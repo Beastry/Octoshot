@@ -55,6 +55,7 @@ private enum HistoryItem: Identifiable {
 
 struct ScreenshotHistoryView: View {
     @State private var entries: [HistoryItem] = []
+    @State private var filterQuery = ""
     @State private var selection: String?
     @State private var previewImage: NSImage?
     @State private var loadToken = UUID()
@@ -65,6 +66,10 @@ struct ScreenshotHistoryView: View {
     private let thumbSize: CGFloat = 96
     private let columns = [GridItem(.adaptive(minimum: 108), spacing: 8)]
 
+    private var filteredEntries: [HistoryItem] {
+        LocalInboxTextFilter.filter(items: entries, query: filterQuery, text: { $0.title })
+    }
+
     var body: some View {
         NavigationSplitView {
             Group {
@@ -73,16 +78,34 @@ struct ScreenshotHistoryView: View {
                         OctoshotL10n.historyEmptyLibrary,
                         systemImage: "photo.on.rectangle.angled"
                     )
+                } else if filteredEntries.isEmpty {
+                    ContentUnavailableView(
+                        OctoshotL10n.inboxNoFilterMatches,
+                        systemImage: "line.3.horizontal.decrease.circle"
+                    )
                 } else {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 8) {
-                            ForEach(entries) { entry in
+                            ForEach(filteredEntries) { entry in
                                 itemCell(entry)
                             }
                         }
                         .padding(8)
                     }
                 }
+            }
+            .safeAreaInset(edge: .top) {
+                HStack {
+                    TextField(OctoshotL10n.inboxFilterPrompt, text: $filterQuery)
+                        .textFieldStyle(.roundedBorder)
+                    if !filterQuery.isEmpty {
+                        Button(OctoshotL10n.inboxClearFilter, systemImage: "xmark.circle.fill") {
+                            filterQuery = ""
+                        }
+                        .labelStyle(.iconOnly)
+                    }
+                }
+                .padding(8)
             }
             .navigationTitle(OctoshotL10n.historyWindowTitle)
             .toolbar {
@@ -105,6 +128,9 @@ struct ScreenshotHistoryView: View {
         .onChange(of: selection) { _, newValue in
             loadPreview(for: newValue)
         }
+        .onChange(of: filterQuery) { _, _ in
+            selectVisibleEntry()
+        }
         .sheet(isPresented: Binding(
             get: { editorKind != nil },
             set: { if !$0 { editorKind = nil } }
@@ -113,7 +139,10 @@ struct ScreenshotHistoryView: View {
                 InboxItemEditor(kind: kind, store: inboxStore) { record in
                     editorKind = nil
                     reload()
-                    selection = HistoryItem.inbox(record).id
+                    let recordID = HistoryItem.inbox(record).id
+                    if filteredEntries.contains(where: { $0.id == recordID }) {
+                        selection = recordID
+                    }
                 }
             }
         }
@@ -169,7 +198,7 @@ struct ScreenshotHistoryView: View {
 
     @ViewBuilder
     private var detailPane: some View {
-        if let entry = entries.first(where: { $0.id == selection }) {
+        if let entry = filteredEntries.first(where: { $0.id == selection }) {
             switch entry {
             case .screenshot(let screenshot):
                 screenshotDetail(url: screenshot.url)
@@ -288,12 +317,17 @@ struct ScreenshotHistoryView: View {
             if $0.date != $1.date { return $0.date > $1.date }
             return $0.id < $1.id
         }
-        if let selection, !entries.contains(where: { $0.id == selection }) {
-            self.selection = entries.first?.id
-        } else if selection == nil {
-            selection = entries.first?.id
-        }
+        selectVisibleEntry()
         loadPreview(for: selection)
+    }
+
+    private func selectVisibleEntry() {
+        let visibleEntries = filteredEntries
+        if let selection, !visibleEntries.contains(where: { $0.id == selection }) {
+            self.selection = visibleEntries.first?.id
+        } else if selection == nil {
+            selection = visibleEntries.first?.id
+        }
     }
 
     private func showInboxError(_ error: Error) {
