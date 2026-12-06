@@ -19,6 +19,7 @@ public struct LocalInboxRecord: Codable, Identifiable, Equatable, Sendable {
 public enum LocalInboxStoreError: Error {
     case invalidLink
     case emptyNote
+    case notFound
 }
 
 public struct LocalInboxStore: Sendable {
@@ -51,6 +52,10 @@ public struct LocalInboxStore: Sendable {
 
     @discardableResult
     public func addLink(_ text: String, createdAt: Date = Date()) throws -> LocalInboxRecord {
+        try add(kind: .link, text: validatedLink(text), createdAt: createdAt)
+    }
+
+    private func validatedLink(_ text: String) throws -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme),
@@ -58,15 +63,39 @@ public struct LocalInboxStore: Sendable {
               !trimmed.contains(where: { $0.isWhitespace }) else {
             throw LocalInboxStoreError.invalidLink
         }
-        return try add(kind: .link, text: url.absoluteString, createdAt: createdAt)
+        return url.absoluteString
     }
 
     @discardableResult
     public func addNote(_ text: String, createdAt: Date = Date()) throws -> LocalInboxRecord {
+        try add(kind: .note, text: validatedNote(text), createdAt: createdAt)
+    }
+
+    private func validatedNote(_ text: String) throws -> String {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw LocalInboxStoreError.emptyNote
         }
-        return try add(kind: .note, text: text, createdAt: createdAt)
+        return text
+    }
+
+    @discardableResult
+    public func update(id: UUID, text: String) throws -> LocalInboxRecord {
+        var records = try load()
+        guard let index = records.firstIndex(where: { $0.id == id }) else {
+            throw LocalInboxStoreError.notFound
+        }
+        let original = records[index]
+        let validatedText: String
+        switch original.kind {
+        case .link: validatedText = try validatedLink(text)
+        case .note: validatedText = try validatedNote(text)
+        }
+        let record = LocalInboxRecord(
+            id: original.id, kind: original.kind, text: validatedText, createdAt: original.createdAt
+        )
+        records[index] = record
+        try save(records)
+        return record
     }
 
     public func delete(id: UUID) throws {

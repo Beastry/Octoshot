@@ -59,7 +59,7 @@ struct ScreenshotHistoryView: View {
     @State private var selection: String?
     @State private var previewImage: NSImage?
     @State private var loadToken = UUID()
-    @State private var editorKind: LocalInboxRecord.Kind?
+    @State private var editorTarget: InboxEditorTarget?
 
     private let inboxStore = LocalInboxStore()
 
@@ -110,8 +110,8 @@ struct ScreenshotHistoryView: View {
             .navigationTitle(OctoshotL10n.historyWindowTitle)
             .toolbar {
                 ToolbarItemGroup {
-                    Button(OctoshotL10n.inboxAddLink) { editorKind = .link }
-                    Button(OctoshotL10n.inboxAddNote) { editorKind = .note }
+                    Button(OctoshotL10n.inboxAddLink) { editorTarget = .add(.link) }
+                    Button(OctoshotL10n.inboxAddNote) { editorTarget = .add(.note) }
                     Button(OctoshotL10n.historyRefresh) { reload() }
                     Button(OctoshotL10n.historyOpenFolder) {
                         NSWorkspace.shared.open(AppSettings.shared.saveDirectory)
@@ -132,12 +132,12 @@ struct ScreenshotHistoryView: View {
             selectVisibleEntry()
         }
         .sheet(isPresented: Binding(
-            get: { editorKind != nil },
-            set: { if !$0 { editorKind = nil } }
+            get: { editorTarget != nil },
+            set: { if !$0 { editorTarget = nil } }
         )) {
-            if let kind = editorKind {
-                InboxItemEditor(kind: kind, store: inboxStore) { record in
-                    editorKind = nil
+            if let target = editorTarget {
+                InboxItemEditor(target: target, store: inboxStore) { record in
+                    editorTarget = nil
                     reload()
                     let recordID = HistoryItem.inbox(record).id
                     if filteredEntries.contains(where: { $0.id == recordID }) {
@@ -259,6 +259,9 @@ struct ScreenshotHistoryView: View {
 
     @ViewBuilder
     private func inboxActions(for record: LocalInboxRecord) -> some View {
+        Button(record.kind == .link ? OctoshotL10n.inboxEditLink : OctoshotL10n.inboxEditNote) {
+            editorTarget = .edit(record)
+        }
         if let url = record.url {
             Button(OctoshotL10n.ocrCopy) {
                 NSPasteboard.general.clearContents()
@@ -372,19 +375,49 @@ struct ScreenshotHistoryView: View {
     }
 }
 
+private enum InboxEditorTarget {
+    case add(LocalInboxRecord.Kind)
+    case edit(LocalInboxRecord)
+
+    var kind: LocalInboxRecord.Kind {
+        switch self {
+        case .add(let kind): return kind
+        case .edit(let record): return record.kind
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .add(.link): return OctoshotL10n.inboxAddLink
+        case .add(.note): return OctoshotL10n.inboxAddNote
+        case .edit(let record):
+            return record.kind == .link ? OctoshotL10n.inboxEditLink : OctoshotL10n.inboxEditNote
+        }
+    }
+}
+
 private struct InboxItemEditor: View {
-    let kind: LocalInboxRecord.Kind
+    let target: InboxEditorTarget
     let store: LocalInboxStore
     let onSave: (LocalInboxRecord) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var errorMessage: String?
 
+    init(target: InboxEditorTarget, store: LocalInboxStore, onSave: @escaping (LocalInboxRecord) -> Void) {
+        self.target = target
+        self.store = store
+        self.onSave = onSave
+        if case .edit(let record) = target {
+            _text = State(initialValue: record.text)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(kind == .link ? OctoshotL10n.inboxAddLink : OctoshotL10n.inboxAddNote)
+            Text(target.title)
                 .font(.headline)
-            if kind == .link {
+            if target.kind == .link {
                 TextField(OctoshotL10n.inboxLinkPrompt, text: $text)
                     .textFieldStyle(.roundedBorder)
             } else {
@@ -410,12 +443,19 @@ private struct InboxItemEditor: View {
 
     private func save() {
         do {
-            let record = try kind == .link ? store.addLink(text) : store.addNote(text)
+            let record: LocalInboxRecord
+            switch target {
+            case .add(.link): record = try store.addLink(text)
+            case .add(.note): record = try store.addNote(text)
+            case .edit(let original): record = try store.update(id: original.id, text: text)
+            }
             onSave(record)
         } catch LocalInboxStoreError.invalidLink {
             errorMessage = OctoshotL10n.inboxInvalidLink
         } catch LocalInboxStoreError.emptyNote {
             errorMessage = OctoshotL10n.inboxEmptyNote
+        } catch LocalInboxStoreError.notFound {
+            errorMessage = OctoshotL10n.inboxItemNotFound
         } catch {
             errorMessage = "\(OctoshotL10n.inboxError)\n\(error.localizedDescription)"
         }

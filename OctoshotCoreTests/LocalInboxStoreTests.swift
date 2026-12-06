@@ -84,6 +84,124 @@ final class LocalInboxStoreTests: XCTestCase {
         }
     }
 
+    func testUpdateLinkAndNotePersistWithoutChangingIdentityOrChronology() throws {
+        try withStore { store in
+            let link = try store.addLink("https://example.com/old", createdAt: Date(timeIntervalSince1970: 10))
+            let note = try store.addNote("old note", createdAt: Date(timeIntervalSince1970: 20))
+            let newest = try store.addNote("leave unchanged", createdAt: Date(timeIntervalSince1970: 30))
+            let updatedLink = try store.update(id: link.id, text: "  http://example.org/new?q=one#section\n")
+            let newText = "  修改后的笔记 🐙\nSecond line\n"
+            let updatedNote = try store.update(id: note.id, text: newText)
+            XCTAssertEqual(updatedLink.text, "http://example.org/new?q=one#section")
+            XCTAssertEqual(updatedLink.url?.absoluteString, updatedLink.text)
+            XCTAssertEqual(updatedNote.text, newText)
+            XCTAssertNil(updatedNote.url)
+            for (original, updated) in [(link, updatedLink), (note, updatedNote)] {
+                XCTAssertEqual(updated.id, original.id)
+                XCTAssertEqual(updated.kind, original.kind)
+                XCTAssertEqual(updated.createdAt, original.createdAt)
+            }
+            let reopened = try LocalInboxStore(directory: store.directory).load()
+            XCTAssertEqual(reopened, [newest, updatedNote, updatedLink])
+            let data = try Data(contentsOf: store.directory.appendingPathComponent("items.json"))
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+            XCTAssertEqual(json.count, 3)
+            for record in json {
+                XCTAssertEqual(Set(record.keys), Set(["id", "kind", "text", "createdAt"]))
+            }
+        }
+    }
+
+    func testUpdateImmediatelyChangesTextFilterResults() throws {
+        try withStore { store in
+            let link = try store.addLink("https://example.com/old")
+            let note = try store.addNote("old note")
+            let updatedLink = try store.update(id: link.id, text: "https://example.com/updated")
+            let updatedNote = try store.update(id: note.id, text: "updated note")
+            let records = try store.load()
+            XCTAssertEqual(LocalInboxTextFilter.filter(items: records, query: "old", text: { $0.text }), [])
+            XCTAssertEqual(LocalInboxTextFilter.filter(items: records, query: "UPDATED", text: { $0.text }).map(\.id),
+                           records.map(\.id))
+            XCTAssertEqual(LocalInboxTextFilter.filter(items: records, query: "/updated", text: { $0.text }), [updatedLink])
+            XCTAssertEqual(LocalInboxTextFilter.filter(items: records, query: "updated note", text: { $0.text }), [updatedNote])
+        }
+    }
+
+    func testInvalidLinkUpdateLeavesFileByteIdentical() throws {
+        try withStore { store in
+            let link = try store.addLink("https://example.com")
+            let note = try store.addNote("keep")
+            let file = store.directory.appendingPathComponent("items.json")
+            let originalData = try Data(contentsOf: file)
+            let originalRecords = try store.load()
+            for invalid in ["", "example.com", "https://", "https://exa mple.com", "https://example.com/a b",
+                            "https://example.com/a\nb", "file:///tmp/test", "javascript:alert(1)"] {
+                XCTAssertThrowsError(try store.update(id: link.id, text: invalid)) { error in
+                    guard case LocalInboxStoreError.invalidLink = error else {
+                        return XCTFail("Expected invalidLink, got \(error)")
+                    }
+                }
+                XCTAssertEqual(try Data(contentsOf: file), originalData)
+                XCTAssertEqual(try LocalInboxStore(directory: store.directory).load(), originalRecords)
+            }
+            XCTAssertEqual(Set(try store.load().map(\.id)), Set([link.id, note.id]))
+        }
+    }
+
+    func testEmptyNoteUpdateLeavesFileByteIdentical() throws {
+        try withStore { store in
+            let note = try store.addNote("keep")
+            let file = store.directory.appendingPathComponent("items.json")
+            let originalData = try Data(contentsOf: file)
+            for empty in ["", " \n\t"] {
+                XCTAssertThrowsError(try store.update(id: note.id, text: empty)) { error in
+                    guard case LocalInboxStoreError.emptyNote = error else {
+                        return XCTFail("Expected emptyNote, got \(error)")
+                    }
+                }
+                XCTAssertEqual(try Data(contentsOf: file), originalData)
+                XCTAssertEqual(try store.load(), [note])
+            }
+        }
+    }
+
+    func testMissingUpdateDoesNotCreateRecordsOrFiles() throws {
+        try withStore { store in
+            XCTAssertThrowsError(try store.update(id: UUID(), text: "not an addition")) { error in
+                guard case LocalInboxStoreError.notFound = error else {
+                    return XCTFail("Expected notFound, got \(error)")
+                }
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: store.directory.path))
+            let note = try store.addNote("keep")
+            let file = store.directory.appendingPathComponent("items.json")
+            let originalData = try Data(contentsOf: file)
+            XCTAssertThrowsError(try store.update(id: UUID(), text: "not an addition")) { error in
+                guard case LocalInboxStoreError.notFound = error else {
+                    return XCTFail("Expected notFound, got \(error)")
+                }
+            }
+            XCTAssertEqual(try Data(contentsOf: file), originalData)
+            XCTAssertEqual(try store.load(), [note])
+        }
+    }
+
+    func testLoadingRecordAndChangingDraftDoesNotWrite() throws {
+        try withStore { store in
+            let note = try store.addNote("saved note")
+            let file = store.directory.appendingPathComponent("items.json")
+            let originalData = try Data(contentsOf: file)
+            var draft = try XCTUnwrap(store.load().first).text
+            draft = "unsaved edits"
+            XCTAssertNotEqual(draft, note.text)
+            XCTAssertEqual(try LocalInboxStore(directory: store.directory).load(), [note])
+            XCTAssertEqual(try Data(contentsOf: file), originalData)
+            let updated = try store.update(id: note.id, text: draft)
+            XCTAssertEqual(try store.load(), [updated])
+            XCTAssertNotEqual(try Data(contentsOf: file), originalData)
+        }
+    }
+
     func testNewestFirstRegardlessOfInsertionOrder() throws {
         try withStore { store in
             let middle = try store.addNote("middle", createdAt: Date(timeIntervalSince1970: 20))
@@ -132,6 +250,7 @@ final class LocalInboxStoreTests: XCTestCase {
             XCTAssertThrowsError(try store.load())
             XCTAssertThrowsError(try store.addNote("new"))
             XCTAssertThrowsError(try store.delete(id: UUID()))
+            XCTAssertThrowsError(try store.update(id: UUID(), text: "new"))
             XCTAssertEqual(try Data(contentsOf: file), corrupt)
         }
     }
