@@ -262,6 +262,12 @@ struct ScreenshotHistoryView: View {
         Button(record.kind == .link ? OctoshotL10n.inboxEditLink : OctoshotL10n.inboxEditNote) {
             editorTarget = .edit(record)
         }
+        if record.kind == .note {
+            Button(OctoshotL10n.ocrCopy) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(record.text, forType: .string)
+            }
+        }
         if let url = record.url {
             Button(OctoshotL10n.ocrCopy) {
                 NSPasteboard.general.clearContents()
