@@ -1,8 +1,12 @@
 ---
-import { absoluteUrl } from '@/utils/seo';
+import { localePageUrl } from '@/utils/seo';
+import { localePath } from '@/utils/paths';
 
-const enUrl = absoluteUrl('/en/');
-const zhUrl = absoluteUrl('/zh/');
+// Same-site paths so GitHub Pages (`/Octoshot/`) lands on `/Octoshot/en/`
+// (HTTP 200) instead of leaving the host. Canonical still uses the official URL.
+const enPath = localePath('en');
+const zhPath = localePath('zh');
+const enCanonical = localePageUrl('en');
 ---
 
 <!doctype html>
@@ -11,25 +15,25 @@ const zhUrl = absoluteUrl('/zh/');
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Octoshot</title>
-    <meta http-equiv="refresh" content={`0;url=${enUrl}`} />
-    <link rel="canonical" href={enUrl} />
+    <meta http-equiv="refresh" content={`0;url=${enPath}`} />
+    <link rel="canonical" href={enCanonical} />
   </head>
   <body>
     <p>Redirecting…</p>
-    <script define:vars={{ enUrl, zhUrl }}>
+    <script define:vars={{ enPath, zhPath }}>
       const params = new URLSearchParams(location.search);
       const q = params.get('lang');
       const stored = localStorage.getItem('octoshot-lang');
-      const pick = (code) => (code && String(code).toLowerCase().startsWith('zh') ? zhUrl : enUrl);
+      const pick = (code) => (code && String(code).toLowerCase().startsWith('zh') ? zhPath : enPath);
       if (q) {
         localStorage.setItem('octoshot-lang', q.startsWith('zh') ? 'zh' : 'en');
         location.replace(pick(q));
       } else if (stored === 'zh' || stored === 'en') {
-        location.replace(stored === 'zh' ? zhUrl : enUrl);
+        location.replace(stored === 'zh' ? zhPath : enPath);
       } else {
         const langs = navigator.languages || [navigator.language || 'en'];
         const zh = langs.some((l) => String(l).toLowerCase().startsWith('zh'));
-        location.replace(zh ? zhUrl : enUrl);
+        location.replace(zh ? zhPath : enPath);
       }
     </script>
   </body>
