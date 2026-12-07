@@ -1,12 +1,10 @@
 import type { Locale } from '@/i18n/ui';
-
-const SITE = 'https://www.neardws.com';
-const BASE = '/Octoshot';
+import { PUBLIC_SITE_BASE, PUBLIC_SITE_ORIGIN } from '@/config/publicSite';
 
 export function absoluteUrl(path: string): string {
   const normalized = path.startsWith('/') ? path : `/${path}`;
-  const joined = `${BASE}${normalized}`.replace(/\/{2,}/g, '/');
-  return `${SITE}${joined}`;
+  const joined = `${PUBLIC_SITE_BASE}${normalized}`.replace(/\/{2,}/g, '/');
+  return `${PUBLIC_SITE_ORIGIN}${joined}`;
 }
 
 /** Canonical URL for a locale page (trailing slash). */
